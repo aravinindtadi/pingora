@@ -8,6 +8,7 @@ account and the US geo inference profile keeps processing in US regions.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -22,6 +23,28 @@ log = get_logger(__name__)
 # them. Our history is append-only, but menus change (system prompt) and old turns are
 # trimmed from the front, so we ask the API to drop stale blocks instead of failing.
 THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+# Older models (e.g. Haiku 4.5) reject adaptive thinking, `effort` and the binding beta, and
+# Bedrock only accepts API version 2026-10-21 (the SDK default) for Claude 4.7 and later.
+LEGACY_BEDROCK_API_VERSION = "bedrock-2023-05-31"
+_MODEL_VERSION_RE = re.compile(r"claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)")
+
+
+def supports_adaptive_thinking(model_id: str) -> bool:
+    """True for Claude 5.x and later model IDs (Bedrock IDs and inference profiles included)."""
+    match = _MODEL_VERSION_RE.search(model_id)
+    return match is not None and int(match.group(1)) >= 5
+
+
+def thinking_params(model_id: str, effort: str) -> dict[str, Any]:
+    """Model-dependent request parameters: thinking/effort on 5.x, none plus the old API version otherwise."""
+    if supports_adaptive_thinking(model_id):
+        return {
+            "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+            "output_config": {"effort": effort},
+            "betas": [THINKING_BINDING_BETA],
+        }
+    return {"extra_body": {"anthropic_version": LEGACY_BEDROCK_API_VERSION}}
 
 
 @dataclass
@@ -80,16 +103,15 @@ class BedrockClaudeClient:
         model: str | None = None,
     ) -> LLMResponse:
         s = self._settings
+        model_id = model or s.bedrock_model_id
         response = await self._client.beta.messages.create(  # type: ignore[call-overload,misc]
-            model=model or s.bedrock_model_id,
+            model=model_id,
             max_tokens=s.bedrock_max_tokens,
             system=system,  # type: ignore[arg-type]
             messages=messages,  # type: ignore[arg-type]
             tools=tools,  # type: ignore[arg-type]
             tool_choice={"type": "auto"} if allow_tools else {"type": "none"},
-            thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
-            output_config={"effort": s.bedrock_effort},
-            betas=[THINKING_BINDING_BETA],
+            **thinking_params(model_id, s.bedrock_effort),
         )
         usage = response.usage
         return LLMResponse(
