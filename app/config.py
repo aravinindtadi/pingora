@@ -31,12 +31,12 @@ class Settings(BaseSettings):
     # MVP auth for the restaurant admin/staff API. Replace with Cognito JWTs later.
     admin_api_key: SecretStr = SecretStr("change-me")
 
-    # --- AWS Bedrock (Claude) -------------------------------------------------
+    # --- AWS Bedrock (Amazon Nova via Converse, or Claude via the Messages API) ---
     aws_region: str = "us-east-1"
     aws_profile: str | None = None
-    bedrock_model_id: str = "us.anthropic.claude-sonnet-5-5"  # US geo inference profile
-    bedrock_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
-    bedrock_max_tokens: int = 8000
+    bedrock_model_id: str = "amazon.nova-micro-v1:0"  # any "amazon.nova" ID uses Converse
+    bedrock_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"  # Claude 5.x only
+    bedrock_max_tokens: int = 8000  # capped at 5000 for Nova
     bedrock_timeout_seconds: float = 60.0
     llm_provider: Literal["bedrock", "fake"] = "bedrock"
 

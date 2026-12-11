@@ -61,7 +61,8 @@ app/
     conversations.py      customers, conversations, message log, LLM history
     notifications.py      order-event notifications and the outbox relay
   ai/
-    llm.py                Claude on Bedrock client (Anthropic SDK, bedrock-runtime)
+    llm.py                LLM interface, Claude client (Anthropic SDK) and the model router
+    nova.py               Amazon Nova client (Bedrock Converse API)
     prompts.py            system prompt and per-turn context
     tools.py              tool definitions + executor
     orchestrator.py       the bounded agent loop, guardrails and rendering
@@ -120,8 +121,8 @@ ruff check . && ruff format --check . && mypy app
 | `LLM_PROVIDER` | no | `bedrock` | `fake` runs without AWS (echo replies). |
 | `AWS_REGION` | yes | `us-east-1` | Bedrock region. |
 | `AWS_PROFILE` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | one of | | Standard AWS credential chain; on ECS use the task role. |
-| `BEDROCK_MODEL_ID` | no | `us.anthropic.claude-sonnet-5-5` | Claude model / inference profile. The `us.` profile keeps processing in US regions. |
-| `BEDROCK_EFFORT` | no | `low` | Claude effort level (`low` to `max`); low keeps chat replies fast. |
+| `BEDROCK_MODEL_ID` | no | `amazon.nova-micro-v1:0` | Bedrock model or inference profile. `amazon.nova-*` IDs use the Converse API; Claude IDs (e.g. `us.anthropic.claude-sonnet-5-5`) use the Messages API. |
+| `BEDROCK_EFFORT` | no | `low` | Claude 5.x effort level (`low` to `max`); ignored for Nova and older Claude models. |
 | `BEDROCK_MAX_TOKENS` | no | `8000` | Output cap per model call. |
 | `WHATSAPP_ACCESS_TOKEN` | yes | | Cloud API token (system user token for production). |
 | `WHATSAPP_APP_SECRET` | yes | | Meta app secret, used to verify `X-Hub-Signature-256`. |
@@ -145,7 +146,15 @@ ruff check . && ruff format --check . && mypy app
    approved templates; map them in the restaurant's `settings.whatsapp_templates`
    (for example `{"order_ready": "order_ready", "language": "en_US"}`).
 
-## Enabling Claude on Bedrock
+## Enabling the model on Bedrock
+
+The default model is Amazon Nova Micro (`amazon.nova-micro-v1:0`), called through the Bedrock
+Converse API. The credentials the app uses need `bedrock:InvokeModel` on that model. The Nova
+client translates the app's tool calls to Converse, uses greedy decoding (temperature 0, topK 1)
+as AWS recommends for Nova tool calling, caps output at 5,000 tokens, and strips Nova's
+`<thinking>` text so customers never see it.
+
+To use Claude instead, set `BEDROCK_MODEL_ID` to a Claude ID:
 
 Enable access to Claude Sonnet 5.5 in the Bedrock console for your account, then make sure the
 credentials the app uses can call `bedrock:InvokeModel` on the `us.anthropic.claude-sonnet-5-5`

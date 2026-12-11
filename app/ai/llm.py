@@ -142,9 +142,44 @@ async def safe_create(client: LLMClient, **kwargs: Any) -> LLMResponse:
         raise LLMUnavailable("connection error") from exc
 
 
+class BedrockRouter:
+    """Sends each call to Nova (Converse) or Claude (Messages API) based on the model ID,
+    so BEDROCK_MODEL_ID and per-restaurant overrides can name either family."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._claude: LLMClient | None = None
+        self._nova: LLMClient | None = None
+
+    def _client_for(self, model_id: str) -> LLMClient:
+        from app.ai.nova import BedrockNovaClient, is_nova_model
+
+        if is_nova_model(model_id):
+            if self._nova is None:
+                self._nova = BedrockNovaClient(self._settings)
+            return self._nova
+        if self._claude is None:
+            self._claude = BedrockClaudeClient(self._settings)
+        return self._claude
+
+    async def create(
+        self,
+        *,
+        system: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        allow_tools: bool = True,
+        model: str | None = None,
+    ) -> LLMResponse:
+        model_id = model or self._settings.bedrock_model_id
+        return await self._client_for(model_id).create(
+            system=system, messages=messages, tools=tools, allow_tools=allow_tools, model=model_id
+        )
+
+
 def build_llm_client(settings: Settings) -> LLMClient:
     if settings.llm_provider == "fake":
         from app.ai.fake_llm import EchoLLM
 
         return EchoLLM()
-    return BedrockClaudeClient(settings)
+    return BedrockRouter(settings)
